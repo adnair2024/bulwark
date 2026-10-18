@@ -6,6 +6,8 @@ Ships as a single static Go binary: copy it to any Linux box and run it. It neve
 
 Supports Debian/Ubuntu, Arch, and Fedora/RHEL-family systems.
 
+![bulwark demo](docs/demo.gif)
+
 ## Usage
 
 ```bash
