@@ -87,6 +87,9 @@ func hardenedRoot(t *testing.T) string {
 		"/dev/sda2 / ext4 rw,relatime 0 0\n"+
 			"tmpfs /tmp tmpfs rw,nosuid,nodev,noexec,relatime 0 0\n"+
 			"tmpfs /dev/shm tmpfs rw,nosuid,nodev,noexec 0 0\n", 0o644)
+	write(t, root, "etc/pam.d/common-password",
+		"password\trequisite\tpam_pwquality.so retry=3\n"+
+			"password\t[success=1 default=ignore]\tpam_unix.so obscure use_authtok yescrypt\n", 0o644)
 	// Listening: 0.0.0.0:22 and 127.0.0.1:5432
 	write(t, root, "proc/net/tcp",
 		"  sl  local_address rem_address   st\n"+

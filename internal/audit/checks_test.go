@@ -616,3 +616,30 @@ func TestPasswordAging(t *testing.T) {
 	}
 	wantStatus(t, resultsFor(root, goodCmds(), true), Skip, "ACC-04")
 }
+
+func TestPasswordQuality(t *testing.T) {
+	root := hardenedRoot(t)
+	wantStatus(t, resultsFor(root, goodCmds(), true), Pass, "ACC-05")
+
+	// A commented-out module doesn't count.
+	write(t, root, "etc/pam.d/common-password",
+		"#password requisite pam_pwquality.so retry=3\npassword required pam_unix.so yescrypt\n", 0o644)
+	res := resultsFor(root, goodCmds(), true)
+	wantStatus(t, res, Warn, "ACC-05")
+	if res["ACC-05"].Remediation == "" {
+		t.Error("ACC-05 warn has no fix")
+	}
+
+	// Arch keeps the stack in system-auth, sometimes with a full module path.
+	if err := os.Remove(filepath.Join(root, "etc/pam.d/common-password")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "etc/pam.d/system-auth",
+		"password required /usr/lib/security/pam_pwquality.so retry=3\npassword required pam_unix.so\n", 0o644)
+	wantStatus(t, resultsFor(root, goodCmds(), true), Pass, "ACC-05")
+
+	if err := os.Remove(filepath.Join(root, "etc/pam.d/system-auth")); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, resultsFor(root, goodCmds(), true), Skip, "ACC-05")
+}

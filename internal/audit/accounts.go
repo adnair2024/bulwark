@@ -10,7 +10,19 @@ var accountChecks = []Check{
 	{"ACC-02", "Accounts", "No accounts have an empty password", High, emptyPasswords},
 	{"ACC-03", "Accounts", "Administrative (sudo/wheel) users", Low, adminUsers},
 	{"ACC-04", "Accounts", "Password aging defaults", Low, passwordAging},
+	{"ACC-05", "Accounts", "Password changes go through a quality check", Low, passwordQuality},
 }
+
+// pamPasswordFiles are where distros keep the shared password stack:
+// Debian/Ubuntu use common-password, Fedora/RHEL system-auth and
+// password-auth, Arch system-auth.
+var pamPasswordFiles = []string{
+	"/etc/pam.d/common-password",
+	"/etc/pam.d/system-auth",
+	"/etc/pam.d/password-auth",
+}
+
+var pamQualityModules = []string{"pam_pwquality.so", "pam_passwdqc.so", "pam_cracklib.so"}
 
 // passwdEntries returns the well-formed (7-field) lines of /etc/passwd.
 func passwdEntries(s *System) [][]string {
@@ -126,4 +138,35 @@ func passwordAging(s *System) Outcome {
 		detail += " Passwords never expire, which NIST SP 800-63B accepts; CIS benchmarks ask for 365 days or less."
 	}
 	return info(detail)
+}
+
+func passwordQuality(s *System) Outcome {
+	read := false
+	for _, p := range pamPasswordFiles {
+		text, ok := s.Read(p)
+		if !ok {
+			continue
+		}
+		read = true
+		for _, line := range strings.Split(text, "\n") {
+			f := strings.Fields(line)
+			if len(f) < 3 || f[0] != "password" {
+				continue
+			}
+			for _, field := range f[2:] {
+				for _, m := range pamQualityModules {
+					if field == m || strings.HasSuffix(field, "/"+m) {
+						return pass(p + " runs " + m + " when passwords change.")
+					}
+				}
+			}
+		}
+	}
+	if !read {
+		return skip("No shared PAM password file found (common-password, system-auth or password-auth).")
+	}
+	return warn("No password-quality module (pam_pwquality, pam_passwdqc or pam_cracklib) is in the PAM password stack, so any password is accepted.",
+		"Debian/Ubuntu: sudo apt install libpam-pwquality (it adds itself to common-password). "+
+			"Arch: add \"password required pam_pwquality.so retry=3\" above the pam_unix line in /etc/pam.d/system-auth. "+
+			"Fedora/RHEL: the stock authselect profiles include it, so check which one is active with authselect current. Tune the rules in /etc/security/pwquality.conf.")
 }
