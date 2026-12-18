@@ -95,9 +95,6 @@ The audit engine lives in `internal/audit` and has no TUI dependency; the Bubble
 
 ## Roadmap
 
-- Check for SUID/SGID binaries outside a known-good list
-- Password aging and PAM password-quality policy
-- Mount options (`noexec`/`nosuid` on `/tmp`, `/dev/shm`)
 - Compare two JSON reports to show what changed between runs
 
 ## Disclaimer
