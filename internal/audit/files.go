@@ -3,6 +3,8 @@ package audit
 import (
 	"fmt"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -11,6 +13,7 @@ var fileChecks = []Check{
 	{"FILE-02", "Files", "/etc/shadow is not readable by other users", High, shadowPerms},
 	{"FILE-03", "Files", "No world-writable files in /etc", Medium, worldWritableEtc},
 	{"FILE-04", "Files", "/tmp has the sticky bit set", Medium, tmpSticky},
+	{"FILE-05", "Files", "No unexpected SUID/SGID programs", Medium, unexpectedSetID},
 }
 
 const (
@@ -79,4 +82,60 @@ func tmpSticky(s *System) Outcome {
 			"Run: sudo chmod 1777 /tmp")
 	}
 	return pass(fmt.Sprintf("Mode %#o.", st.Perm))
+}
+
+// setIDDirs are the program directories scanned for SUID/SGID files. On
+// merged-/usr systems /bin and /sbin are symlinks to /usr; duplicates are
+// dropped by file identity.
+var setIDDirs = []string{"/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin", "/bin", "/sbin"}
+
+// knownSetID are programs that distros ship SUID or SGID on purpose.
+var knownSetID = map[string]bool{
+	"at": true, "bsd-write": true, "chage": true, "chfn": true, "chsh": true,
+	"crontab": true, "dotlockfile": true, "expiry": true, "fusermount": true,
+	"fusermount3": true, "gpasswd": true, "ksu": true, "locate": true,
+	"mlocate": true, "mount": true, "mount.cifs": true, "mount.nfs": true,
+	"newgidmap": true, "newgrp": true, "newuidmap": true, "ntfs-3g": true,
+	"pam_extrausers_chkpwd": true, "pam_timestamp_check": true,
+	"passwd": true, "pkexec": true, "ping": true, "plocate": true, "sg": true,
+	"ssh-agent": true, "su": true, "sudo": true, "sudoedit": true,
+	"umount": true, "unix_chkpwd": true, "userhelper": true, "wall": true,
+	"write": true, "Xorg.wrap": true,
+}
+
+func unexpectedSetID(s *System) Outcome {
+	scanned := false
+	var seen []fs.FileInfo
+	var found []string
+	for _, dir := range setIDDirs {
+		if st, ok := s.Stat(dir); !ok || !st.IsDir {
+			continue
+		}
+		scanned = true
+		s.Walk(dir, func(p string, fi fs.FileInfo) {
+			m := fi.Mode()
+			if !m.IsRegular() || m&(fs.ModeSetuid|fs.ModeSetgid) == 0 || knownSetID[filepath.Base(p)] {
+				return
+			}
+			for _, prev := range seen {
+				if os.SameFile(prev, fi) {
+					return
+				}
+			}
+			seen = append(seen, fi)
+			found = append(found, p)
+		})
+	}
+	if !scanned {
+		return skip("No program directories found to scan.")
+	}
+	if len(found) == 0 {
+		return pass("Only well-known programs are SUID/SGID.")
+	}
+	shown := strings.Join(found[:min(len(found), 10)], ", ")
+	if len(found) > 10 {
+		shown += fmt.Sprintf(" (+%d more)", len(found)-10)
+	}
+	return warn(fmt.Sprintf("%d SUID/SGID program(s) not on the known list: %s", len(found), shown),
+		"Check which package owns each one (pacman -Qo, dpkg -S, or rpm -qf). If it doesn't need to run with raised privileges, remove the bit: sudo chmod u-s,g-s <path>")
 }

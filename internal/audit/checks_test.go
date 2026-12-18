@@ -500,3 +500,39 @@ func TestSystemRunWithoutRunner(t *testing.T) {
 		t.Error("commands must not run against a fake root")
 	}
 }
+
+func TestUnexpectedSetIDProgram(t *testing.T) {
+	root := hardenedRoot(t)
+	write(t, root, "usr/bin/sudo", "x", os.ModeSetuid|0o755)
+	write(t, root, "usr/bin/ls", "x", 0o755)
+	wantStatus(t, resultsFor(root, goodCmds(), true), Pass, "FILE-05")
+
+	write(t, root, "usr/local/bin/backdoor", "x", os.ModeSetuid|0o755)
+	write(t, root, "usr/bin/games", "x", os.ModeSetgid|0o755)
+	res := resultsFor(root, goodCmds(), true)
+	wantStatus(t, res, Warn, "FILE-05")
+	for _, p := range []string{"/usr/local/bin/backdoor", "/usr/bin/games"} {
+		if !strings.Contains(res["FILE-05"].Detail, p) {
+			t.Errorf("FILE-05 detail %q does not name %s", res["FILE-05"].Detail, p)
+		}
+	}
+	if strings.Contains(res["FILE-05"].Detail, "sudo") {
+		t.Errorf("known program reported: %q", res["FILE-05"].Detail)
+	}
+}
+
+func TestSetIDMergedUsrIsReportedOnce(t *testing.T) {
+	root := hardenedRoot(t)
+	write(t, root, "usr/bin/odd", "x", os.ModeSetuid|0o755)
+	if err := os.Symlink("usr/bin", filepath.Join(root, "bin")); err != nil {
+		t.Fatal(err)
+	}
+	res := resultsFor(root, goodCmds(), true)
+	if d := res["FILE-05"].Detail; !strings.HasPrefix(d, "1 SUID/SGID") {
+		t.Errorf("FILE-05 detail %q, want one program", d)
+	}
+}
+
+func TestSetIDWithoutProgramDirsSkips(t *testing.T) {
+	wantStatus(t, resultsFor(hardenedRoot(t), goodCmds(), true), Skip, "FILE-05")
+}
