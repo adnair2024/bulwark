@@ -46,6 +46,7 @@ CGO_ENABLED=0 go build -ldflags="-s -w" -o bulwark .
 | ACC-01 | Only root has UID 0 | high |
 | ACC-02 | No accounts have an empty password | high |
 | ACC-03 | Lists administrative (sudo/wheel) users for review | info |
+| ACC-04 | Reports the password aging defaults in /etc/login.defs for review | info |
 | FILE-01 | /etc/passwd is not writable by group/others | medium |
 | FILE-02 | /etc/shadow is not readable by other users | high |
 | FILE-03 | No world-writable files in /etc | medium |

@@ -595,3 +595,24 @@ func TestShmMountOptions(t *testing.T) {
 	write(t, root, "proc/mounts", "/dev/sda2 / ext4 rw 0 0\n", 0o644)
 	wantStatus(t, resultsFor(root, goodCmds(), true), Skip, "FILE-07")
 }
+
+func TestPasswordAging(t *testing.T) {
+	root := hardenedRoot(t)
+	write(t, root, "etc/login.defs", "# comment\nPASS_MAX_DAYS\t365\nPASS_MIN_DAYS 1\nPASS_WARN_AGE 7\n", 0o644)
+	res := resultsFor(root, goodCmds(), true)
+	wantStatus(t, res, Info, "ACC-04")
+	if d := res["ACC-04"].Detail; !strings.Contains(d, "PASS_MAX_DAYS 365") || strings.Contains(d, "never expire") {
+		t.Errorf("ACC-04 detail %q", d)
+	}
+
+	write(t, root, "etc/login.defs", "PASS_MAX_DAYS 99999\n#PASS_MIN_DAYS 1\n", 0o644)
+	res = resultsFor(root, goodCmds(), true)
+	if d := res["ACC-04"].Detail; !strings.Contains(d, "never expire") || !strings.Contains(d, "PASS_MIN_DAYS unset") {
+		t.Errorf("ACC-04 detail %q", d)
+	}
+
+	if err := os.Remove(filepath.Join(root, "etc/login.defs")); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, resultsFor(root, goodCmds(), true), Skip, "ACC-04")
+}
