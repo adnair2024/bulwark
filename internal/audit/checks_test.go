@@ -14,8 +14,8 @@ func TestHardenedHostHasNoFailures(t *testing.T) {
 			t.Errorf("%s failed: %s", id, r.Detail)
 		}
 	}
-	if len(res) != 27 {
-		t.Errorf("got %d checks, want 27", len(res))
+	if len(res) != len(AllChecks()) {
+		t.Errorf("got %d results for %d checks", len(res), len(AllChecks()))
 	}
 }
 
