@@ -46,10 +46,15 @@ CGO_ENABLED=0 go build -ldflags="-s -w" -o bulwark .
 | ACC-01 | Only root has UID 0 | high |
 | ACC-02 | No accounts have an empty password | high |
 | ACC-03 | Lists administrative (sudo/wheel) users for review | info |
+| ACC-04 | Reports the password aging defaults in /etc/login.defs for review | info |
+| ACC-05 | A password-quality module (pwquality, passwdqc or cracklib) is in the PAM password stack | low |
 | FILE-01 | /etc/passwd is not writable by group/others | medium |
 | FILE-02 | /etc/shadow is not readable by other users | high |
 | FILE-03 | No world-writable files in /etc | medium |
 | FILE-04 | /tmp has the sticky bit set | medium |
+| FILE-05 | No SUID/SGID programs outside a list of ones distros ship on purpose | medium |
+| FILE-06 | /tmp is its own filesystem, mounted with nodev, nosuid and noexec | low |
+| FILE-07 | /dev/shm is mounted with nodev, nosuid and noexec | low |
 | NET-01 | A host firewall is active (ufw, firewalld, nftables, or iptables) | high |
 | NET-02 | No risky services (Telnet, FTP, SMB, Redis, databases…) exposed to the network | high |
 | KRN-01 | ASLR is fully enabled | medium |
@@ -90,9 +95,6 @@ The audit engine lives in `internal/audit` and has no TUI dependency; the Bubble
 
 ## Roadmap
 
-- Check for SUID/SGID binaries outside a known-good list
-- Password aging and PAM password-quality policy
-- Mount options (`noexec`/`nosuid` on `/tmp`, `/dev/shm`)
 - Compare two JSON reports to show what changed between runs
 
 ## Disclaimer

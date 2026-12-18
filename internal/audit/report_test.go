@@ -94,7 +94,7 @@ func TestRenderJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &data); err != nil {
 		t.Fatal(err)
 	}
-	if data.Meta["hostname"] != "testbox" || len(data.Results) != 27 || data.Grade == "" {
+	if data.Meta["hostname"] != "testbox" || len(data.Results) != len(AllChecks()) || data.Grade == "" {
 		t.Errorf("unexpected payload: %+v", data.Meta)
 	}
 	for _, k := range []string{"id", "category", "title", "severity", "status", "detail", "remediation"} {

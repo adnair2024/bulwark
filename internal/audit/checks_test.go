@@ -14,8 +14,8 @@ func TestHardenedHostHasNoFailures(t *testing.T) {
 			t.Errorf("%s failed: %s", id, r.Detail)
 		}
 	}
-	if len(res) != 27 {
-		t.Errorf("got %d checks, want 27", len(res))
+	if len(res) != len(AllChecks()) {
+		t.Errorf("got %d results for %d checks", len(res), len(AllChecks()))
 	}
 }
 
@@ -499,4 +499,147 @@ func TestSystemRunWithoutRunner(t *testing.T) {
 	if _, ok := s.Run("ufw", "status"); ok {
 		t.Error("commands must not run against a fake root")
 	}
+}
+
+func TestUnexpectedSetIDProgram(t *testing.T) {
+	root := hardenedRoot(t)
+	write(t, root, "usr/bin/sudo", "x", os.ModeSetuid|0o755)
+	write(t, root, "usr/bin/ls", "x", 0o755)
+	wantStatus(t, resultsFor(root, goodCmds(), true), Pass, "FILE-05")
+
+	write(t, root, "usr/local/bin/backdoor", "x", os.ModeSetuid|0o755)
+	write(t, root, "usr/bin/games", "x", os.ModeSetgid|0o755)
+	res := resultsFor(root, goodCmds(), true)
+	wantStatus(t, res, Warn, "FILE-05")
+	for _, p := range []string{"/usr/local/bin/backdoor", "/usr/bin/games"} {
+		if !strings.Contains(res["FILE-05"].Detail, p) {
+			t.Errorf("FILE-05 detail %q does not name %s", res["FILE-05"].Detail, p)
+		}
+	}
+	if strings.Contains(res["FILE-05"].Detail, "sudo") {
+		t.Errorf("known program reported: %q", res["FILE-05"].Detail)
+	}
+}
+
+func TestSetIDMergedUsrIsReportedOnce(t *testing.T) {
+	root := hardenedRoot(t)
+	write(t, root, "usr/bin/odd", "x", os.ModeSetuid|0o755)
+	if err := os.Symlink("usr/bin", filepath.Join(root, "bin")); err != nil {
+		t.Fatal(err)
+	}
+	res := resultsFor(root, goodCmds(), true)
+	if d := res["FILE-05"].Detail; !strings.HasPrefix(d, "1 SUID/SGID") {
+		t.Errorf("FILE-05 detail %q, want one program", d)
+	}
+}
+
+func TestSetIDWithoutProgramDirsSkips(t *testing.T) {
+	wantStatus(t, resultsFor(hardenedRoot(t), goodCmds(), true), Skip, "FILE-05")
+}
+
+func TestTmpMountOptions(t *testing.T) {
+	root := hardenedRoot(t)
+	wantStatus(t, resultsFor(root, goodCmds(), true), Pass, "FILE-06")
+
+	write(t, root, "proc/mounts", "/dev/sda2 / ext4 rw 0 0\ntmpfs /tmp tmpfs rw,nosuid,nodev 0 0\n", 0o644)
+	res := resultsFor(root, goodCmds(), true)
+	wantStatus(t, res, Warn, "FILE-06")
+	if d := res["FILE-06"].Detail; !strings.Contains(d, "noexec") || strings.Contains(d, "nosuid") {
+		t.Errorf("FILE-06 detail %q", d)
+	}
+
+	write(t, root, "proc/mounts", "/dev/sda2 / ext4 rw 0 0\n", 0o644)
+	res = resultsFor(root, goodCmds(), true)
+	wantStatus(t, res, Warn, "FILE-06")
+	if !strings.Contains(res["FILE-06"].Detail, "not a separate filesystem") {
+		t.Errorf("FILE-06 detail %q", res["FILE-06"].Detail)
+	}
+
+	if err := os.Remove(filepath.Join(root, "proc/mounts")); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, resultsFor(root, goodCmds(), true), Skip, "FILE-06")
+}
+
+func TestLaterMountHidesEarlierOne(t *testing.T) {
+	root := hardenedRoot(t)
+	write(t, root, "proc/mounts",
+		"tmpfs /tmp tmpfs rw,nosuid,nodev,noexec 0 0\n/dev/sdb1 /tmp ext4 rw 0 0\n", 0o644)
+	wantStatus(t, resultsFor(root, goodCmds(), true), Warn, "FILE-06")
+}
+
+func TestUnescapeMount(t *testing.T) {
+	for in, want := range map[string]string{
+		"/tmp":             "/tmp",
+		"/mnt/my\\040disk": "/mnt/my disk",
+		"/odd\\":           "/odd\\",
+		"/not\\9octal":     "/not\\9octal",
+	} {
+		if got := unescapeMount(in); got != want {
+			t.Errorf("unescapeMount(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestShmMountOptions(t *testing.T) {
+	root := hardenedRoot(t)
+	wantStatus(t, resultsFor(root, goodCmds(), true), Pass, "FILE-07")
+
+	write(t, root, "proc/mounts", "tmpfs /dev/shm tmpfs rw,nosuid,nodev 0 0\n", 0o644)
+	res := resultsFor(root, goodCmds(), true)
+	wantStatus(t, res, Warn, "FILE-07")
+	if d := res["FILE-07"].Detail; !strings.Contains(d, "noexec") {
+		t.Errorf("FILE-07 detail %q", d)
+	}
+
+	write(t, root, "proc/mounts", "/dev/sda2 / ext4 rw 0 0\n", 0o644)
+	wantStatus(t, resultsFor(root, goodCmds(), true), Skip, "FILE-07")
+}
+
+func TestPasswordAging(t *testing.T) {
+	root := hardenedRoot(t)
+	write(t, root, "etc/login.defs", "# comment\nPASS_MAX_DAYS\t365\nPASS_MIN_DAYS 1\nPASS_WARN_AGE 7\n", 0o644)
+	res := resultsFor(root, goodCmds(), true)
+	wantStatus(t, res, Info, "ACC-04")
+	if d := res["ACC-04"].Detail; !strings.Contains(d, "PASS_MAX_DAYS 365") || strings.Contains(d, "never expire") {
+		t.Errorf("ACC-04 detail %q", d)
+	}
+
+	write(t, root, "etc/login.defs", "PASS_MAX_DAYS 99999\n#PASS_MIN_DAYS 1\n", 0o644)
+	res = resultsFor(root, goodCmds(), true)
+	if d := res["ACC-04"].Detail; !strings.Contains(d, "never expire") || !strings.Contains(d, "PASS_MIN_DAYS unset") {
+		t.Errorf("ACC-04 detail %q", d)
+	}
+
+	if err := os.Remove(filepath.Join(root, "etc/login.defs")); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, resultsFor(root, goodCmds(), true), Skip, "ACC-04")
+}
+
+func TestPasswordQuality(t *testing.T) {
+	root := hardenedRoot(t)
+	wantStatus(t, resultsFor(root, goodCmds(), true), Pass, "ACC-05")
+
+	// A commented-out module doesn't count.
+	write(t, root, "etc/pam.d/common-password",
+		"#password requisite pam_pwquality.so retry=3\npassword required pam_unix.so yescrypt\n", 0o644)
+	res := resultsFor(root, goodCmds(), true)
+	wantStatus(t, res, Warn, "ACC-05")
+	if res["ACC-05"].Remediation == "" {
+		t.Error("ACC-05 warn has no fix")
+	}
+
+	// Arch keeps the stack in system-auth, sometimes with a full module path.
+	if err := os.Remove(filepath.Join(root, "etc/pam.d/common-password")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "etc/pam.d/system-auth",
+		"password required /usr/lib/security/pam_pwquality.so retry=3\npassword required pam_unix.so\n", 0o644)
+	wantStatus(t, resultsFor(root, goodCmds(), true), Pass, "ACC-05")
+
+	if err := os.Remove(filepath.Join(root, "etc/pam.d/system-auth")); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, resultsFor(root, goodCmds(), true), Skip, "ACC-05")
 }

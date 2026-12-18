@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,9 @@ import (
 
 	"github.com/adnair2024/bulwark/internal/audit"
 )
+
+// total is the number of checks the auditor runs.
+var total = len(audit.AllChecks())
 
 // fakeHost writes a small fake root with a mix of passing and failing checks.
 func fakeHost(t *testing.T) *audit.System {
@@ -85,7 +89,7 @@ func TestRunningStateShowsProgress(t *testing.T) {
 	if m.Done() {
 		t.Fatal("must start in the running state")
 	}
-	if v := m.View(); !strings.Contains(v, "Check 1 of 27") || !strings.Contains(v, "SSH-01") {
+	if v := m.View(); !strings.Contains(v, fmt.Sprintf("Check 1 of %d", total)) || !strings.Contains(v, "SSH-01") {
 		t.Errorf("running view:\n%s", v)
 	}
 	next, cmd := m.Update(m.runCheck(0)())
@@ -93,17 +97,17 @@ func TestRunningStateShowsProgress(t *testing.T) {
 	if len(m.results) != 1 || cmd == nil {
 		t.Fatalf("one result and a follow-up command expected, got %d results, cmd nil=%v", len(m.results), cmd == nil)
 	}
-	if !strings.Contains(m.View(), "Check 2 of 27") {
+	if !strings.Contains(m.View(), fmt.Sprintf("Check 2 of %d", total)) {
 		t.Errorf("progress did not advance:\n%s", m.View())
 	}
 }
 
 func TestRunsEveryCheckOnePerCommand(t *testing.T) {
 	m := finish(t, newModel(t, fakeHost(t)))
-	if len(m.results) != 27 || len(m.visible) != 27 {
-		t.Fatalf("results=%d visible=%d, want 27", len(m.results), len(m.visible))
+	if len(m.results) != total || len(m.visible) != total {
+		t.Fatalf("results=%d visible=%d, want %d", len(m.results), len(m.visible), total)
 	}
-	if m.results[0].ID != "SSH-01" || m.results[26].ID != "LOG-02" {
+	if m.results[0].ID != "SSH-01" || m.results[total-1].ID != "LOG-02" {
 		t.Errorf("order: first %s last %s", m.results[0].ID, m.results[26].ID)
 	}
 }
@@ -238,7 +242,7 @@ func TestFilterCycles(t *testing.T) {
 			}
 		}
 	}
-	if len(m.visible) != 27 {
+	if len(m.visible) != total {
 		t.Errorf("all filter shows %d", len(m.visible))
 	}
 }
@@ -338,7 +342,7 @@ func TestKeysAreIgnoredWhileRunning(t *testing.T) {
 func TestSummary(t *testing.T) {
 	m := newModel(t, fakeHost(t))
 	next, _ := m.Update(m.runCheck(0)())
-	if s := next.(Model).Summary(); !strings.Contains(s, "stopped after 1 of 27") {
+	if s := next.(Model).Summary(); !strings.Contains(s, fmt.Sprintf("stopped after 1 of %d", total)) {
 		t.Errorf("partial summary: %q", s)
 	}
 	m = finish(t, m)
