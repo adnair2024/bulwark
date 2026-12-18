@@ -536,3 +536,47 @@ func TestSetIDMergedUsrIsReportedOnce(t *testing.T) {
 func TestSetIDWithoutProgramDirsSkips(t *testing.T) {
 	wantStatus(t, resultsFor(hardenedRoot(t), goodCmds(), true), Skip, "FILE-05")
 }
+
+func TestTmpMountOptions(t *testing.T) {
+	root := hardenedRoot(t)
+	wantStatus(t, resultsFor(root, goodCmds(), true), Pass, "FILE-06")
+
+	write(t, root, "proc/mounts", "/dev/sda2 / ext4 rw 0 0\ntmpfs /tmp tmpfs rw,nosuid,nodev 0 0\n", 0o644)
+	res := resultsFor(root, goodCmds(), true)
+	wantStatus(t, res, Warn, "FILE-06")
+	if d := res["FILE-06"].Detail; !strings.Contains(d, "noexec") || strings.Contains(d, "nosuid") {
+		t.Errorf("FILE-06 detail %q", d)
+	}
+
+	write(t, root, "proc/mounts", "/dev/sda2 / ext4 rw 0 0\n", 0o644)
+	res = resultsFor(root, goodCmds(), true)
+	wantStatus(t, res, Warn, "FILE-06")
+	if !strings.Contains(res["FILE-06"].Detail, "not a separate filesystem") {
+		t.Errorf("FILE-06 detail %q", res["FILE-06"].Detail)
+	}
+
+	if err := os.Remove(filepath.Join(root, "proc/mounts")); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, resultsFor(root, goodCmds(), true), Skip, "FILE-06")
+}
+
+func TestLaterMountHidesEarlierOne(t *testing.T) {
+	root := hardenedRoot(t)
+	write(t, root, "proc/mounts",
+		"tmpfs /tmp tmpfs rw,nosuid,nodev,noexec 0 0\n/dev/sdb1 /tmp ext4 rw 0 0\n", 0o644)
+	wantStatus(t, resultsFor(root, goodCmds(), true), Warn, "FILE-06")
+}
+
+func TestUnescapeMount(t *testing.T) {
+	for in, want := range map[string]string{
+		"/tmp":             "/tmp",
+		"/mnt/my\\040disk": "/mnt/my disk",
+		"/odd\\":           "/odd\\",
+		"/not\\9octal":     "/not\\9octal",
+	} {
+		if got := unescapeMount(in); got != want {
+			t.Errorf("unescapeMount(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

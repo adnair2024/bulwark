@@ -14,6 +14,7 @@ var fileChecks = []Check{
 	{"FILE-03", "Files", "No world-writable files in /etc", Medium, worldWritableEtc},
 	{"FILE-04", "Files", "/tmp has the sticky bit set", Medium, tmpSticky},
 	{"FILE-05", "Files", "No unexpected SUID/SGID programs", Medium, unexpectedSetID},
+	{"FILE-06", "Files", "/tmp is mounted with nodev, nosuid and noexec", Low, tmpMountOptions},
 }
 
 const (
@@ -138,4 +139,84 @@ func unexpectedSetID(s *System) Outcome {
 	}
 	return warn(fmt.Sprintf("%d SUID/SGID program(s) not on the known list: %s", len(found), shown),
 		"Check which package owns each one (pacman -Qo, dpkg -S, or rpm -qf). If it doesn't need to run with raised privileges, remove the bit: sudo chmod u-s,g-s <path>")
+}
+
+// hardenedMountOpts are the options CIS recommends for scratch filesystems.
+var hardenedMountOpts = []string{"nodev", "nosuid", "noexec"}
+
+// mountOptions returns the options of the filesystem mounted at mountpoint,
+// from /proc/mounts. The last entry wins, since a later mount hides earlier
+// ones. mounted is false if nothing is mounted there; ok is false if the
+// mount table can't be read.
+func mountOptions(s *System, mountpoint string) (opts map[string]bool, mounted, ok bool) {
+	text, ok := s.Read("/proc/mounts")
+	if !ok {
+		return nil, false, false
+	}
+	for _, line := range strings.Split(text, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 || unescapeMount(f[1]) != mountpoint {
+			continue
+		}
+		opts = map[string]bool{}
+		for _, o := range strings.Split(f[3], ",") {
+			opts[o] = true
+		}
+		mounted = true
+	}
+	return opts, mounted, true
+}
+
+// unescapeMount decodes the octal escapes (\040 for a space) the kernel
+// uses in /proc/mounts.
+func unescapeMount(field string) string {
+	if !strings.Contains(field, "\\") {
+		return field
+	}
+	var b strings.Builder
+	for i := 0; i < len(field); i++ {
+		if field[i] == '\\' && i+3 < len(field) && isOctal(field[i+1:i+4]) {
+			b.WriteByte((field[i+1]-'0')<<6 | (field[i+2]-'0')<<3 | (field[i+3] - '0'))
+			i += 3
+			continue
+		}
+		b.WriteByte(field[i])
+	}
+	return b.String()
+}
+
+func isOctal(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '7' {
+			return false
+		}
+	}
+	return true
+}
+
+// missingMountOpts lists the hardened options that opts lacks.
+func missingMountOpts(opts map[string]bool) []string {
+	var missing []string
+	for _, o := range hardenedMountOpts {
+		if !opts[o] {
+			missing = append(missing, o)
+		}
+	}
+	return missing
+}
+
+func tmpMountOptions(s *System) Outcome {
+	opts, mounted, ok := mountOptions(s, "/tmp")
+	if !ok {
+		return skip("Could not read /proc/mounts.")
+	}
+	if !mounted {
+		return warn("/tmp is not a separate filesystem, so nodev, nosuid and noexec can't be set on it.",
+			"Mount /tmp separately. With systemd: sudo systemctl enable --now tmp.mount. Or add to /etc/fstab: tmpfs /tmp tmpfs defaults,nodev,nosuid,noexec 0 0 (some installers run scripts from /tmp, so test noexec first).")
+	}
+	if missing := missingMountOpts(opts); len(missing) > 0 {
+		return warn("/tmp is mounted without "+strings.Join(missing, ", ")+".",
+			"Add "+strings.Join(missing, ",")+" to the /tmp options in /etc/fstab (or a tmp.mount override), then run: sudo mount -o remount /tmp")
+	}
+	return pass("/tmp is mounted with nodev, nosuid and noexec.")
 }

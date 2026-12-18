@@ -51,6 +51,7 @@ CGO_ENABLED=0 go build -ldflags="-s -w" -o bulwark .
 | FILE-03 | No world-writable files in /etc | medium |
 | FILE-04 | /tmp has the sticky bit set | medium |
 | FILE-05 | No SUID/SGID programs outside a list of ones distros ship on purpose | medium |
+| FILE-06 | /tmp is its own filesystem, mounted with nodev, nosuid and noexec | low |
 | NET-01 | A host firewall is active (ufw, firewalld, nftables, or iptables) | high |
 | NET-02 | No risky services (Telnet, FTP, SMB, Redis, databases…) exposed to the network | high |
 | KRN-01 | ASLR is fully enabled | medium |
