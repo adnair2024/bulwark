@@ -580,3 +580,18 @@ func TestUnescapeMount(t *testing.T) {
 		}
 	}
 }
+
+func TestShmMountOptions(t *testing.T) {
+	root := hardenedRoot(t)
+	wantStatus(t, resultsFor(root, goodCmds(), true), Pass, "FILE-07")
+
+	write(t, root, "proc/mounts", "tmpfs /dev/shm tmpfs rw,nosuid,nodev 0 0\n", 0o644)
+	res := resultsFor(root, goodCmds(), true)
+	wantStatus(t, res, Warn, "FILE-07")
+	if d := res["FILE-07"].Detail; !strings.Contains(d, "noexec") {
+		t.Errorf("FILE-07 detail %q", d)
+	}
+
+	write(t, root, "proc/mounts", "/dev/sda2 / ext4 rw 0 0\n", 0o644)
+	wantStatus(t, resultsFor(root, goodCmds(), true), Skip, "FILE-07")
+}

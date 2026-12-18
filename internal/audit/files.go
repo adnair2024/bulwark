@@ -15,6 +15,7 @@ var fileChecks = []Check{
 	{"FILE-04", "Files", "/tmp has the sticky bit set", Medium, tmpSticky},
 	{"FILE-05", "Files", "No unexpected SUID/SGID programs", Medium, unexpectedSetID},
 	{"FILE-06", "Files", "/tmp is mounted with nodev, nosuid and noexec", Low, tmpMountOptions},
+	{"FILE-07", "Files", "/dev/shm is mounted with nodev, nosuid and noexec", Low, shmMountOptions},
 }
 
 const (
@@ -219,4 +220,19 @@ func tmpMountOptions(s *System) Outcome {
 			"Add "+strings.Join(missing, ",")+" to the /tmp options in /etc/fstab (or a tmp.mount override), then run: sudo mount -o remount /tmp")
 	}
 	return pass("/tmp is mounted with nodev, nosuid and noexec.")
+}
+
+func shmMountOptions(s *System) Outcome {
+	opts, mounted, ok := mountOptions(s, "/dev/shm")
+	if !ok {
+		return skip("Could not read /proc/mounts.")
+	}
+	if !mounted {
+		return skip("Nothing is mounted at /dev/shm.")
+	}
+	if missing := missingMountOpts(opts); len(missing) > 0 {
+		return warn("/dev/shm is mounted without "+strings.Join(missing, ", ")+".",
+			"Add to /etc/fstab: tmpfs /dev/shm tmpfs defaults,nodev,nosuid,noexec 0 0, then run: sudo mount -o remount /dev/shm")
+	}
+	return pass("/dev/shm is mounted with nodev, nosuid and noexec.")
 }
