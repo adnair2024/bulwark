@@ -73,6 +73,8 @@ func press(m Model, k string) Model {
 		msg = tea.KeyMsg{Type: tea.KeyDown}
 	case "ctrl+c":
 		msg = tea.KeyMsg{Type: tea.KeyCtrlC}
+	case "esc":
+		msg = tea.KeyMsg{Type: tea.KeyEsc}
 	default:
 		msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
 	}
@@ -357,5 +359,59 @@ func TestRootNoticeHiddenWhenRoot(t *testing.T) {
 	m := resize(finish(t, newModel(t, sys)), 120, 40)
 	if strings.Contains(m.View(), "Not root") {
 		t.Error("root notice shown to root")
+	}
+}
+
+func TestHelpPageTogglesAndExplainsSudo(t *testing.T) {
+	m := resize(finish(t, newModel(t, fakeHost(t))), 120, 40)
+	before := selectedID(m)
+	for _, open := range []string{"?", "h"} {
+		for _, close := range []string{"?", "h", "esc"} {
+			m = press(m, open)
+			if !m.showHelp || !strings.Contains(m.View(), "sudo bulwark") {
+				t.Fatalf("%q did not open the help page", open)
+			}
+			m = press(m, close)
+			if m.showHelp {
+				t.Fatalf("%q did not close the help page", close)
+			}
+		}
+	}
+	m = press(m, "?")
+	view := m.View()
+	// fakeHost runs without root, so /etc/shadow (ACC-02) couldn't be read.
+	if !strings.Contains(view, "wasn't root") || !strings.Contains(view, "ACC-02") {
+		t.Errorf("help page should list checks limited by not being root:\n%s", view)
+	}
+	m = press(press(m, "down"), "f")
+	if selectedID(m) != before || m.filter != filterAll {
+		t.Error("list keys must not act while the help page is open")
+	}
+}
+
+func TestHelpPageWhenRootAndWhileRunning(t *testing.T) {
+	sys := fakeHost(t)
+	sys.IsRoot = true
+	if m := press(newModel(t, sys), "?"); m.showHelp {
+		t.Error("help must not open while checks are still running")
+	}
+	m := press(resize(finish(t, newModel(t, sys)), 120, 40), "?")
+	if v := m.View(); !strings.Contains(v, "This run had root") || strings.Contains(v, "wasn't root") {
+		t.Errorf("root help page:\n%s", v)
+	}
+}
+
+func TestHelpPageFitsTheTerminal(t *testing.T) {
+	for _, size := range [][2]int{{200, 50}, {100, 30}, {80, 24}, {60, 40}, {40, 24}} {
+		m := press(resize(finish(t, newModel(t, fakeHost(t))), size[0], size[1]), "?")
+		lines := strings.Split(m.View(), "\n")
+		if len(lines) > size[1] {
+			t.Errorf("%dx%d: %d lines overflow the height", size[0], size[1], len(lines))
+		}
+		for i, l := range lines {
+			if w := lipgloss.Width(l); w > size[0] {
+				t.Errorf("%dx%d: line %d is %d wide: %q", size[0], size[1], i, w, l)
+			}
+		}
 	}
 }

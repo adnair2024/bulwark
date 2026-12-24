@@ -24,7 +24,7 @@ sudo ./bulwark                  # interactive TUI (root gives full coverage)
 
 The TUI falls back to the plain report automatically when stdout isn't a terminal, with `--plain`, or with `--json -`.
 
-TUI keys: `↑/↓` or `j/k` move, `f` cycles filters (all, issues, fail, warn, pass), `m` exports a Markdown report to `bulwark-report.md`, `q` or `ctrl+c` quits.
+TUI keys: `↑/↓` or `j/k` move, `f` cycles filters (all, issues, fail, warn, pass), `m` exports a Markdown report to `bulwark-report.md`, `?` or `h` opens a help page (why to run with sudo, which checks this run had to skip, what each status means), `q` or `ctrl+c` quits.
 
 Run with `sudo` for full coverage. Without root it still works, but checks that need privileged data (like `/etc/shadow` or firewall rules) are skipped or downgraded, and the report says so.
 

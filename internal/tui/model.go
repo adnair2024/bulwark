@@ -69,6 +69,7 @@ type Model struct {
 	width, height int
 	exportPath    string
 	status        string
+	showHelp      bool
 }
 
 // New builds a model that audits sys. The Markdown export key writes to
@@ -144,7 +145,15 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if !m.done {
 		return m, nil
 	}
+	if m.showHelp {
+		if key.Matches(msg, m.keys.Help, m.keys.Close) {
+			m.showHelp = false
+		}
+		return m, nil
+	}
 	switch {
+	case key.Matches(msg, m.keys.Help):
+		m.showHelp = true
 	case key.Matches(msg, m.keys.Up):
 		m.moveCursor(-1)
 	case key.Matches(msg, m.keys.Down):
