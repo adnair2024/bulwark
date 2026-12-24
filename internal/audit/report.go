@@ -179,3 +179,66 @@ func Summary(results []Result) string {
 	pct, grade := Score(results)
 	return fmt.Sprintf("bulwark: score %d/100 (grade %s) - %s", pct, grade, summaryLine(Counts(results)))
 }
+
+// RenderDiff shows how two reports differ: the score change, then the checks
+// that got worse, got better, or changed otherwise. With color false the
+// output has no escape codes.
+func RenderDiff(d Diff, color bool) string {
+	bold := lipgloss.NewStyle()
+	paint := func(st Status) string { return string(st) }
+	if color {
+		bold = bold.Bold(true)
+		paint = func(st Status) string {
+			return lipgloss.NewStyle().Foreground(StatusColor(st)).Render(string(st))
+		}
+	}
+	label := func(st Status) string {
+		if st == "" {
+			return "none"
+		}
+		return paint(st)
+	}
+
+	side := func(r Report) string {
+		return fmt.Sprintf("%s, %s", r.Meta.Hostname, r.Meta.Timestamp)
+	}
+	lines := []string{
+		bold.Render("bulwark diff"),
+		"Old: " + side(d.Old),
+		"New: " + side(d.New),
+	}
+	if d.Old.Meta.Hostname != d.New.Meta.Hostname {
+		lines = append(lines, "Note: these reports are from different hosts.")
+	}
+	lines = append(lines, "", bold.Render(fmt.Sprintf("Score: %d (%s) -> %d (%s), %+d",
+		d.Old.Score, d.Old.Grade, d.New.Score, d.New.Grade, d.New.Score-d.Old.Score)))
+	if len(d.Changes) == 0 {
+		return strings.Join(append(lines, "", "No check changed status."), "\n")
+	}
+	for _, group := range []struct {
+		kind  ChangeKind
+		title string
+	}{{Worse, "New problems"}, {Better, "Fixed or improved"}, {Other, "Other changes"}} {
+		n := d.Count(group.kind)
+		if n == 0 {
+			continue
+		}
+		lines = append(lines, "", bold.Render(fmt.Sprintf("== %s (%d) ==", group.title, n)))
+		for _, c := range d.Changes {
+			if c.Kind != group.kind {
+				continue
+			}
+			note := ""
+			switch {
+			case c.Old == "":
+				note = " (new check)"
+			case c.New == "":
+				note = " (not in the new report)"
+			}
+			lines = append(lines,
+				fmt.Sprintf("  %-8s %s -> %s  %s%s", c.ID, label(c.Old), label(c.New), c.Title, note),
+				"           "+c.Detail)
+		}
+	}
+	return strings.Join(lines, "\n")
+}

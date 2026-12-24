@@ -19,6 +19,7 @@ sudo ./bulwark                  # interactive TUI (root gives full coverage)
 ./bulwark --markdown report.md  # write a Markdown report
 ./bulwark --fail-under 80       # exit 1 if score < 80 (cron/CI)
 ./bulwark --no-color            # disable color (NO_COLOR is also respected)
+./bulwark diff old.json new.json  # what changed between two --json reports
 ```
 
 The TUI falls back to the plain report automatically when stdout isn't a terminal, with `--plain`, or with `--json -`.
@@ -26,6 +27,19 @@ The TUI falls back to the plain report automatically when stdout isn't a termina
 TUI keys: `↑/↓` or `j/k` move, `f` cycles filters (all, issues, fail, warn, pass), `m` exports a Markdown report to `bulwark-report.md`, `q` or `ctrl+c` quits.
 
 Run with `sudo` for full coverage. Without root it still works, but checks that need privileged data (like `/etc/shadow` or firewall rules) are skipped or downgraded, and the report says so.
+
+### Comparing two runs
+
+Save a JSON report now and again later, then compare them:
+
+```bash
+sudo ./bulwark --json before.json
+# ...change things, update packages, wait a week...
+sudo ./bulwark --json after.json
+./bulwark diff before.json after.json
+```
+
+`diff` prints the score change and lists the checks whose status changed, split into new problems, fixed or improved, and other changes (skipped checks, checks added or removed between versions). It exits 1 if anything got worse, so a cron job can alert on it, and 2 if a report can't be read. Flags go before the file names.
 
 Release build:
 
