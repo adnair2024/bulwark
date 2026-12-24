@@ -368,13 +368,25 @@ func TestKptrRestrictAcceptsTwo(t *testing.T) {
 	wantStatus(t, resultsFor(root, goodCmds(), true), Pass, "KRN-07")
 }
 
+func TestPtraceScope(t *testing.T) {
+	for v, want := range map[string]Status{"0": Warn, "1": Pass, "2": Pass, "3": Pass} {
+		root := hardenedRoot(t)
+		write(t, root, "proc/sys/kernel/yama/ptrace_scope", v+"\n", 0o644)
+		res := resultsFor(root, goodCmds(), true)
+		wantStatus(t, res, want, "KRN-09")
+		if want == Warn && !strings.Contains(res["KRN-09"].Remediation, "kernel.yama.ptrace_scope = 1") {
+			t.Errorf("KRN-09 fix %q", res["KRN-09"].Remediation)
+		}
+	}
+}
+
 func TestMissingSysctlsSkip(t *testing.T) {
 	root := hardenedRoot(t)
 	if err := os.RemoveAll(filepath.Join(root, "proc/sys")); err != nil {
 		t.Fatal(err)
 	}
 	wantStatus(t, resultsFor(root, goodCmds(), true), Skip,
-		"KRN-01", "KRN-02", "KRN-03", "KRN-04", "KRN-05", "KRN-06", "KRN-07", "KRN-08")
+		"KRN-01", "KRN-02", "KRN-03", "KRN-04", "KRN-05", "KRN-06", "KRN-07", "KRN-08", "KRN-09")
 }
 
 func TestSecurityUpdatesFail(t *testing.T) {

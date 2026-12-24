@@ -80,6 +80,7 @@ func hardenedRoot(t *testing.T) string {
 		"kernel/kptr_restrict":               "1",
 		"fs/protected_symlinks":              "1",
 		"fs/protected_hardlinks":             "1",
+		"kernel/yama/ptrace_scope":           "1",
 	} {
 		write(t, root, "proc/sys/"+k, v+"\n", 0o644)
 	}

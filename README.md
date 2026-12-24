@@ -65,6 +65,7 @@ CGO_ENABLED=0 go build -ldflags="-s -w" -o bulwark .
 | KRN-06 | Kernel logs (dmesg) are restricted to root | low |
 | KRN-07 | Kernel pointers are hidden | low |
 | KRN-08 | Symlink and hardlink protections are enabled | medium |
+| KRN-09 | Processes can't ptrace each other freely (Yama ptrace_scope ≥ 1) | low |
 | UPD-01 | No pending package updates (security updates flagged on Debian/Ubuntu) | high |
 | UPD-02 | Automatic security updates are enabled (Debian/Ubuntu) | medium |
 | LOG-01 | System auditing (auditd) is running | low |
