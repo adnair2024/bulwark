@@ -380,13 +380,25 @@ func TestPtraceScope(t *testing.T) {
 	}
 }
 
+func TestUnprivilegedBPF(t *testing.T) {
+	for v, want := range map[string]Status{"0": Fail, "1": Pass, "2": Pass} {
+		root := hardenedRoot(t)
+		write(t, root, "proc/sys/kernel/unprivileged_bpf_disabled", v+"\n", 0o644)
+		res := resultsFor(root, goodCmds(), true)
+		wantStatus(t, res, want, "KRN-10")
+		if want == Fail && !strings.Contains(res["KRN-10"].Remediation, "kernel.unprivileged_bpf_disabled = 2") {
+			t.Errorf("KRN-10 fix %q", res["KRN-10"].Remediation)
+		}
+	}
+}
+
 func TestMissingSysctlsSkip(t *testing.T) {
 	root := hardenedRoot(t)
 	if err := os.RemoveAll(filepath.Join(root, "proc/sys")); err != nil {
 		t.Fatal(err)
 	}
 	wantStatus(t, resultsFor(root, goodCmds(), true), Skip,
-		"KRN-01", "KRN-02", "KRN-03", "KRN-04", "KRN-05", "KRN-06", "KRN-07", "KRN-08", "KRN-09")
+		"KRN-01", "KRN-02", "KRN-03", "KRN-04", "KRN-05", "KRN-06", "KRN-07", "KRN-08", "KRN-09", "KRN-10")
 }
 
 func TestSecurityUpdatesFail(t *testing.T) {

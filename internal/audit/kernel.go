@@ -15,6 +15,7 @@ var kernelChecks = []Check{
 	{"KRN-07", "Kernel", "Kernel pointers are hidden", Low, kptrRestrict},
 	{"KRN-08", "Kernel", "Symlink and hardlink protections are enabled", Medium, linkProtection},
 	{"KRN-09", "Kernel", "Processes can't ptrace each other freely", Low, ptraceScope},
+	{"KRN-10", "Kernel", "Unprivileged users can't load eBPF programs", Low, unprivilegedBPF},
 }
 
 const sysctlFixSuffix = " in /etc/sysctl.d/99-hardening.conf and run: sudo sysctl --system"
@@ -109,4 +110,11 @@ func linkProtection(s *System) Outcome {
 func ptraceScope(s *System) Outcome {
 	return sysctlCheck(s, "kernel.yama.ptrace_scope", func(v string) bool { return v == "1" || v == "2" || v == "3" }, "1", Warn,
 		"Any process can read the memory of the user's other processes. 1 still lets debuggers attach to programs they start.")
+}
+
+// unprivilegedBPF: 1 disables unprivileged eBPF until reboot, 2 disables it
+// but lets root turn it back on. Both pass; 2 is what the fix suggests.
+func unprivilegedBPF(s *System) Outcome {
+	return sysctlCheck(s, "kernel.unprivileged_bpf_disabled", func(v string) bool { return v == "1" || v == "2" }, "2", Fail,
+		"Unprivileged eBPF has been the way in for several local root exploits.")
 }
