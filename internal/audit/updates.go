@@ -2,6 +2,8 @@ package audit
 
 import (
 	"fmt"
+	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -123,15 +125,44 @@ func autoUpdates(s *System) Outcome {
 	if family(s) != "debian" {
 		return skip("Only checked on Debian/Ubuntu (unattended-upgrades).")
 	}
-	var text strings.Builder
-	for _, f := range s.Glob("/etc/apt/apt.conf.d/*") {
-		if t, ok := s.Read(f); ok {
-			text.WriteString(t)
-		}
-	}
-	if strings.Contains(text.String(), `APT::Periodic::Unattended-Upgrade "1"`) {
+	if unattendedUpgradeSetting(s) != "0" {
 		return pass("unattended-upgrades is enabled.")
 	}
 	return warn("Automatic security updates are not enabled.",
 		"Run: sudo apt install unattended-upgrades && sudo dpkg-reconfigure -plow unattended-upgrades")
+}
+
+var (
+	aptBlockComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	aptUnattended   = regexp.MustCompile(`(?i)^APT::Periodic::Unattended-Upgrade\s+"([^"]*)"`)
+	// aptIgnoredSuffixes are file names apt skips in apt.conf.d (its
+	// Dir::Ignore-Files-Silently list), such as leftovers from dpkg.
+	aptIgnoredSuffixes = regexp.MustCompile(`(~|\.disabled|\.bak|\.dpkg-[a-z]+|\.ucf-[a-z]+|\.save|\.orig|\.distUpgrade)$`)
+)
+
+// unattendedUpgradeSetting returns the value apt ends up with for
+// APT::Periodic::Unattended-Upgrade: files are read in name order and a later
+// value overrides an earlier one. Commented-out lines don't count. It returns
+// "0" when the key is never set, since that is apt's default.
+func unattendedUpgradeSetting(s *System) string {
+	value := "0"
+	for _, f := range s.Glob("/etc/apt/apt.conf.d/*") {
+		if aptIgnoredSuffixes.MatchString(filepath.Base(f)) {
+			continue
+		}
+		text, ok := s.Read(f)
+		if !ok {
+			continue
+		}
+		text = aptBlockComment.ReplaceAllString(text, "")
+		for _, line := range strings.Split(text, "\n") {
+			if m := aptUnattended.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
+				value = strings.TrimSpace(m[1])
+			}
+		}
+	}
+	if value == "" {
+		return "0"
+	}
+	return value
 }

@@ -71,6 +71,22 @@ func TestSSHFirstValueWinsAndInclude(t *testing.T) {
 	wantStatus(t, resultsFor(root, goodCmds(), true), Pass, "SSH-02")
 }
 
+func TestSSHAcceptsEqualsSeparator(t *testing.T) {
+	root := hardenedRoot(t)
+	write(t, root, "etc/ssh/sshd_config",
+		"PermitRootLogin=no\nPasswordAuthentication = no\nMaxAuthTries= 3\nX11Forwarding =yes\n", 0o600)
+	res := resultsFor(root, goodCmds(), true)
+	wantStatus(t, res, Pass, "SSH-01", "SSH-02", "SSH-04")
+	wantStatus(t, res, Warn, "SSH-05")
+}
+
+func TestSplitDirectiveKeepsLaterEquals(t *testing.T) {
+	key, value := splitDirective("ForceCommand /usr/bin/run --mode=safe")
+	if key != "ForceCommand" || value != "/usr/bin/run --mode=safe" {
+		t.Errorf("got %q %q", key, value)
+	}
+}
+
 func TestSSHRelativeIncludeAndMatchInIncludeStopsParsing(t *testing.T) {
 	root := hardenedRoot(t)
 	write(t, root, "etc/ssh/sshd_config",
@@ -306,6 +322,22 @@ func TestIPv6ExposedPortCounts(t *testing.T) {
 	}
 }
 
+func TestIPv4MappedLoopbackIsNotExposed(t *testing.T) {
+	root := hardenedRoot(t)
+	write(t, root, "proc/net/tcp", "header\n", 0o644)
+	// ::ffff:127.0.0.1:6379 (loopback) and ::ffff:0.0.0.0:23 (all interfaces).
+	write(t, root, "proc/net/tcp6",
+		"header\n   0: 0000000000000000FFFF00000100007F:18EB "+
+			"00000000000000000000000000000000:0000 0A\n"+
+			"   1: 0000000000000000FFFF000000000000:0017 "+
+			"00000000000000000000000000000000:0000 0A\n", 0o644)
+	res := resultsFor(root, goodCmds(), true)
+	d := res["NET-02"].Detail
+	if res["NET-02"].Status != Fail || strings.Contains(d, "Redis") || !strings.Contains(d, "Telnet") {
+		t.Errorf("NET-02 = %s %q", res["NET-02"].Status, d)
+	}
+}
+
 func TestNoProcNetSkips(t *testing.T) {
 	root := hardenedRoot(t)
 	if err := os.Remove(filepath.Join(root, "proc/net/tcp")); err != nil {
@@ -336,13 +368,37 @@ func TestKptrRestrictAcceptsTwo(t *testing.T) {
 	wantStatus(t, resultsFor(root, goodCmds(), true), Pass, "KRN-07")
 }
 
+func TestPtraceScope(t *testing.T) {
+	for v, want := range map[string]Status{"0": Warn, "1": Pass, "2": Pass, "3": Pass} {
+		root := hardenedRoot(t)
+		write(t, root, "proc/sys/kernel/yama/ptrace_scope", v+"\n", 0o644)
+		res := resultsFor(root, goodCmds(), true)
+		wantStatus(t, res, want, "KRN-09")
+		if want == Warn && !strings.Contains(res["KRN-09"].Remediation, "kernel.yama.ptrace_scope = 1") {
+			t.Errorf("KRN-09 fix %q", res["KRN-09"].Remediation)
+		}
+	}
+}
+
+func TestUnprivilegedBPF(t *testing.T) {
+	for v, want := range map[string]Status{"0": Fail, "1": Pass, "2": Pass} {
+		root := hardenedRoot(t)
+		write(t, root, "proc/sys/kernel/unprivileged_bpf_disabled", v+"\n", 0o644)
+		res := resultsFor(root, goodCmds(), true)
+		wantStatus(t, res, want, "KRN-10")
+		if want == Fail && !strings.Contains(res["KRN-10"].Remediation, "kernel.unprivileged_bpf_disabled = 2") {
+			t.Errorf("KRN-10 fix %q", res["KRN-10"].Remediation)
+		}
+	}
+}
+
 func TestMissingSysctlsSkip(t *testing.T) {
 	root := hardenedRoot(t)
 	if err := os.RemoveAll(filepath.Join(root, "proc/sys")); err != nil {
 		t.Fatal(err)
 	}
 	wantStatus(t, resultsFor(root, goodCmds(), true), Skip,
-		"KRN-01", "KRN-02", "KRN-03", "KRN-04", "KRN-05", "KRN-06", "KRN-07", "KRN-08")
+		"KRN-01", "KRN-02", "KRN-03", "KRN-04", "KRN-05", "KRN-06", "KRN-07", "KRN-08", "KRN-09", "KRN-10")
 }
 
 func TestSecurityUpdatesFail(t *testing.T) {
@@ -407,6 +463,42 @@ func TestAutoUpdatesDisabledWarns(t *testing.T) {
 	root := hardenedRoot(t)
 	write(t, root, "etc/apt/apt.conf.d/20auto-upgrades", "APT::Periodic::Unattended-Upgrade \"0\";\n", 0o644)
 	wantStatus(t, resultsFor(root, goodCmds(), true), Warn, "UPD-02")
+}
+
+func TestAutoUpdatesIgnoresCommentsAndUsesLastValue(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  Status
+	}{
+		{"commented out", map[string]string{
+			"20auto-upgrades": "// APT::Periodic::Unattended-Upgrade \"1\";\n#APT::Periodic::Unattended-Upgrade \"1\";\n"}, Warn},
+		{"block comment", map[string]string{
+			"20auto-upgrades": "/*\nAPT::Periodic::Unattended-Upgrade \"1\";\n*/\n"}, Warn},
+		{"later file turns it off", map[string]string{
+			"20auto-upgrades": "APT::Periodic::Unattended-Upgrade \"1\";\n",
+			"99local":         "APT::Periodic::Unattended-Upgrade \"0\";\n"}, Warn},
+		{"later file turns it on", map[string]string{
+			"10periodic":      "APT::Periodic::Unattended-Upgrade \"0\";\n",
+			"20auto-upgrades": "  apt::periodic::unattended-upgrade   \"1\";\n"}, Pass},
+		{"leftover dpkg file is ignored", map[string]string{
+			"20auto-upgrades":          "APT::Periodic::Unattended-Upgrade \"0\";\n",
+			"20auto-upgrades.dpkg-old": "APT::Periodic::Unattended-Upgrade \"1\";\n"}, Warn},
+		{"weekly", map[string]string{
+			"20auto-upgrades": "APT::Periodic::Unattended-Upgrade \"7\";\n"}, Pass},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := hardenedRoot(t)
+			if err := os.RemoveAll(filepath.Join(root, "etc/apt/apt.conf.d")); err != nil {
+				t.Fatal(err)
+			}
+			for name, text := range c.files {
+				write(t, root, "etc/apt/apt.conf.d/"+name, text, 0o644)
+			}
+			wantStatus(t, resultsFor(root, goodCmds(), true), c.want, "UPD-02")
+		})
+	}
 }
 
 func TestAuditdStates(t *testing.T) {

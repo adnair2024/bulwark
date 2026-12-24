@@ -84,6 +84,11 @@ type listener struct {
 	port  int
 }
 
+// v4MappedPrefix starts an IPv4-mapped address (::ffff:0:0/96) as the kernel
+// prints it in /proc/net/tcp6: four 32-bit words, each in host (little-endian)
+// byte order.
+const v4MappedPrefix = "0000000000000000FFFF0000"
+
 // parseProcNet returns the LISTEN sockets in /proc/net/tcp[6].
 func parseProcNet(text string, v6 bool) []listener {
 	var out []listener
@@ -103,6 +108,11 @@ func parseProcNet(text string, v6 bool) []listener {
 		port, err := strconv.ParseInt(portHex, 16, 32)
 		if err != nil {
 			continue
+		}
+		// An IPv4-mapped address (::ffff:a.b.c.d) in tcp6 is really an IPv4
+		// one; its last 32-bit word is the IPv4 address in tcp's format.
+		if mapped, ok := strings.CutPrefix(addr, v4MappedPrefix); v6 && ok {
+			addr, v6 = mapped, false
 		}
 		scope := "specific"
 		switch {

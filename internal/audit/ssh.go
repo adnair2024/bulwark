@@ -17,13 +17,17 @@ var sshDefaults = map[string]string{
 
 const sshdConfigPath = "/etc/ssh/sshd_config"
 
-// splitDirective splits "Key  value text" into the key and the rest of the line.
+// splitDirective splits "Key  value text" into the key and the rest of the
+// line. Like sshd, it also accepts "Key=value" and "Key = value": one '='
+// between the key and the value is a separator, not part of the value.
 func splitDirective(line string) (key, value string) {
-	i := strings.IndexAny(line, " \t")
+	i := strings.IndexAny(line, " \t=")
 	if i < 0 {
 		return line, ""
 	}
-	return line[:i], strings.TrimSpace(line[i+1:])
+	rest := strings.TrimLeft(line[i:], " \t")
+	rest = strings.TrimPrefix(rest, "=")
+	return line[:i], strings.TrimSpace(rest)
 }
 
 // parseSSHConfig parses sshd_config the way sshd does: first value wins,

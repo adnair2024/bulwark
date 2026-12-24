@@ -14,7 +14,7 @@ import (
 	"github.com/adnair2024/bulwark/internal/tui"
 )
 
-const version = "0.3.0"
+const version = "0.4.0"
 
 const exportFile = "bulwark-report.md"
 
@@ -32,12 +32,16 @@ type options struct {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "diff" {
+		return runDiff(args[1:], stdout, stderr)
+	}
 	var opts options
 	var showVersion bool
 	fs := flag.NewFlagSet("bulwark", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: bulwark [flags]\n\nAudit a Linux host against common hardening controls. Read-only.\n\nFlags:")
+		fmt.Fprintln(stderr, "Usage: bulwark [flags]\n       bulwark diff [--no-color] OLD.json NEW.json\n\n"+
+			"Audit a Linux host against common hardening controls. Read-only.\n\nFlags:")
 		fs.PrintDefaults()
 	}
 	fs.StringVar(&opts.jsonPath, "json", "", "write results as JSON to `FILE` ('-' for stdout)")
@@ -127,6 +131,48 @@ func writeReports(opts options, results []audit.Result, meta audit.Meta, stdout 
 		return os.WriteFile(opts.markdownPath, []byte(audit.RenderMarkdown(results, meta)), 0o644)
 	}
 	return nil
+}
+
+// runDiff compares two --json reports. It exits 1 when a check got worse, so
+// a cron job can alert on it, and 2 when a report can't be read.
+func runDiff(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("bulwark diff", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: bulwark diff [--no-color] OLD.json NEW.json\n\n"+
+			"Show which checks changed between two reports written with --json.\n"+
+			"Exits 1 if any check got worse.\n\nFlags:")
+		fs.PrintDefaults()
+	}
+	noColor := fs.Bool("no-color", false, "disable colored output")
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
+	if fs.NArg() != 2 {
+		fs.Usage()
+		return 2
+	}
+	var reports [2]audit.Report
+	for i, path := range fs.Args() {
+		data, err := os.ReadFile(path)
+		if err == nil {
+			reports[i], err = audit.ParseReport(data)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "bulwark: %s: %v\n", path, err)
+			return 2
+		}
+	}
+	d := audit.DiffReports(reports[0], reports[1])
+	color := !*noColor && isTerminal(stdout) && os.Getenv("NO_COLOR") == ""
+	fmt.Fprintln(stdout, audit.RenderDiff(d, color))
+	if d.Count(audit.Worse) > 0 {
+		return 1
+	}
+	return 0
 }
 
 func isTerminal(w any) bool {

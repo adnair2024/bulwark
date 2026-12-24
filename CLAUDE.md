@@ -71,7 +71,7 @@ Release builds should be static: `CGO_ENABLED=0 go build -ldflags="-s -w" -o bul
 
 - **Running state**: a spinner plus a progress bar, running one check per `tea.Cmd` so the bar advances as each check finishes.
 - **Results state**: a header (host, OS, root/non-root notice), a score panel (big score, color-coded grade, status counts), a scrollable check list grouped by category, and a detail pane for the selected check (detail plus a boxed fix). Side by side on wide terminals, stacked on narrow ones.
-- **Keys**: `↑/↓` or `j/k` move, `f` cycles filters (all, issues, fail, warn, pass), `m` exports a Markdown report, `q` or `ctrl+c` quits. Show them with the Bubbles help component.
+- **Keys**: `↑/↓` or `j/k` move, `f` cycles filters (all, issues, fail, warn, pass), `m` exports a Markdown report, `?` or `h` toggles the help page (sudo coverage, statuses; `esc` also closes it), `q` or `ctrl+c` quits. Show them with the Bubbles help component.
 - After the TUI exits (alt screen), print a one-line summary to the normal terminal so the result isn't lost.
 - Fall back to the plain report automatically when stdout isn't a TTY, with `--plain`, or with `--json -`.
 - Define all styles in one `styles.go`. Use `lipgloss.AdaptiveColor` so it reads well on light and dark terminals, and respect `--no-color` and `NO_COLOR`. Status colors: PASS green, FAIL red, WARN yellow, SKIP gray, INFO cyan.
@@ -101,5 +101,5 @@ Release builds should be static: `CGO_ENABLED=0 go build -ldflags="-s -w" -o bul
 ## TODO:
 - [x] Add distro logo (popular distros)
 - [ ] Add option to fix most simple security checks that are failing
-- [ ] Explain how to run as sudo somewhere, maybe a mini help page when `h` is toggled
+- [x] Explain how to run as sudo somewhere, maybe a mini help page when `h` is toggled
 

@@ -24,6 +24,9 @@ func (m Model) View() string {
 	if !m.done {
 		return m.runningView()
 	}
+	if m.showHelp {
+		return lipgloss.NewStyle().MaxWidth(m.width).Render(m.helpView())
+	}
 	return lipgloss.NewStyle().MaxWidth(m.width).Render(m.resultsView())
 }
 
@@ -257,4 +260,53 @@ func (m Model) detailContent(w int) string {
 		parts = append(parts, "", fixBoxStyle.Width(max(w-2, 8)).Render(fix))
 	}
 	return strings.Join(parts, "\n")
+}
+
+// ---- help page ----
+
+// rootLimited lists the checks this run skipped or downgraded because it
+// wasn't root (their detail asks for sudo).
+func (m Model) rootLimited() []string {
+	var ids []string
+	for _, r := range m.results {
+		if (r.Status == audit.Skip || r.Status == audit.Warn) && strings.Contains(r.Detail, "sudo") {
+			ids = append(ids, r.ID)
+		}
+	}
+	return ids
+}
+
+func (m Model) helpView() string {
+	w := m.width - 4
+	wrap := lipgloss.NewStyle().Width(max(w, 10))
+	coverage := "This run had root, so every check could read what it needs."
+	if !m.meta.Root {
+		coverage = "This run wasn't root."
+		if ids := m.rootLimited(); len(ids) > 0 {
+			coverage += " These checks were skipped or less certain because of it: " + strings.Join(ids, ", ") + "."
+		}
+	}
+	sections := []string{
+		boldStyle.Render("Running with sudo"),
+		wrap.Render("bulwark only reads your system and never changes it, but some data is root-only: " +
+			"/etc/shadow, firewall rules, and the effective SSH config from sshd -T. For full coverage, quit and run:"),
+		"  " + titleStyle.Render("sudo bulwark") + mutedStyle.Render("   (or sudo ./bulwark from the build folder)"),
+		wrap.Render(noticeStyle.Render(coverage)),
+		"",
+		boldStyle.Render("Statuses"),
+		m.statusHelp(audit.Pass, "full points"),
+		m.statusHelp(audit.Warn, "half points; worth fixing"),
+		m.statusHelp(audit.Fail, "no points; fix these first"),
+		m.statusHelp(audit.Skip, "couldn't run or doesn't apply; not scored"),
+		m.statusHelp(audit.Info, "for you to review; not scored"),
+		"",
+		wrap.Render(mutedStyle.Render("Score weights: high 3, medium 2, low 1. Grades: A 90+, B 80+, C 70+, D 60+.")),
+	}
+	body := panel(m.width, m.bodyHeight(), strings.Join(sections, "\n"))
+	footer := clip(m.width, mutedStyle.Render("? or esc to go back")) + "\n" + clip(m.width, m.help.View(m.keys))
+	return strings.Join([]string{m.headerView(), body, footer}, "\n")
+}
+
+func (m Model) statusHelp(st audit.Status, text string) string {
+	return clip(m.width-4, "  "+statusStyle(st).Render(fmt.Sprintf("%-4s", st))+"  "+text)
 }
