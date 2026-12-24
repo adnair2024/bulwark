@@ -441,6 +441,42 @@ func TestAutoUpdatesDisabledWarns(t *testing.T) {
 	wantStatus(t, resultsFor(root, goodCmds(), true), Warn, "UPD-02")
 }
 
+func TestAutoUpdatesIgnoresCommentsAndUsesLastValue(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  Status
+	}{
+		{"commented out", map[string]string{
+			"20auto-upgrades": "// APT::Periodic::Unattended-Upgrade \"1\";\n#APT::Periodic::Unattended-Upgrade \"1\";\n"}, Warn},
+		{"block comment", map[string]string{
+			"20auto-upgrades": "/*\nAPT::Periodic::Unattended-Upgrade \"1\";\n*/\n"}, Warn},
+		{"later file turns it off", map[string]string{
+			"20auto-upgrades": "APT::Periodic::Unattended-Upgrade \"1\";\n",
+			"99local":         "APT::Periodic::Unattended-Upgrade \"0\";\n"}, Warn},
+		{"later file turns it on", map[string]string{
+			"10periodic":      "APT::Periodic::Unattended-Upgrade \"0\";\n",
+			"20auto-upgrades": "  apt::periodic::unattended-upgrade   \"1\";\n"}, Pass},
+		{"leftover dpkg file is ignored", map[string]string{
+			"20auto-upgrades":          "APT::Periodic::Unattended-Upgrade \"0\";\n",
+			"20auto-upgrades.dpkg-old": "APT::Periodic::Unattended-Upgrade \"1\";\n"}, Warn},
+		{"weekly", map[string]string{
+			"20auto-upgrades": "APT::Periodic::Unattended-Upgrade \"7\";\n"}, Pass},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			root := hardenedRoot(t)
+			if err := os.RemoveAll(filepath.Join(root, "etc/apt/apt.conf.d")); err != nil {
+				t.Fatal(err)
+			}
+			for name, text := range c.files {
+				write(t, root, "etc/apt/apt.conf.d/"+name, text, 0o644)
+			}
+			wantStatus(t, resultsFor(root, goodCmds(), true), c.want, "UPD-02")
+		})
+	}
+}
+
 func TestAuditdStates(t *testing.T) {
 	root := hardenedRoot(t)
 	inactive := with(goodCmds(), map[string]CmdResult{"systemctl is-active auditd": {3, "inactive\n"}})
