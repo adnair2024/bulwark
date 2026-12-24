@@ -322,6 +322,22 @@ func TestIPv6ExposedPortCounts(t *testing.T) {
 	}
 }
 
+func TestIPv4MappedLoopbackIsNotExposed(t *testing.T) {
+	root := hardenedRoot(t)
+	write(t, root, "proc/net/tcp", "header\n", 0o644)
+	// ::ffff:127.0.0.1:6379 (loopback) and ::ffff:0.0.0.0:23 (all interfaces).
+	write(t, root, "proc/net/tcp6",
+		"header\n   0: 0000000000000000FFFF00000100007F:18EB "+
+			"00000000000000000000000000000000:0000 0A\n"+
+			"   1: 0000000000000000FFFF000000000000:0017 "+
+			"00000000000000000000000000000000:0000 0A\n", 0o644)
+	res := resultsFor(root, goodCmds(), true)
+	d := res["NET-02"].Detail
+	if res["NET-02"].Status != Fail || strings.Contains(d, "Redis") || !strings.Contains(d, "Telnet") {
+		t.Errorf("NET-02 = %s %q", res["NET-02"].Status, d)
+	}
+}
+
 func TestNoProcNetSkips(t *testing.T) {
 	root := hardenedRoot(t)
 	if err := os.Remove(filepath.Join(root, "proc/net/tcp")); err != nil {
