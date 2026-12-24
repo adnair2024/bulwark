@@ -109,10 +109,6 @@ go vet ./... && gofmt -l .    # must be clean
 
 The audit engine lives in `internal/audit` and has no TUI dependency; the Bubble Tea front end is in `internal/tui`.
 
-## Roadmap
-
-- Compare two JSON reports to show what changed between runs
-
 ## Disclaimer
 
 These checks cover common baseline controls and are not a complete CIS Benchmark assessment. Review each fix before applying it, especially SSH changes on a remote machine: make sure key-based login works first so you don't lock yourself out.
