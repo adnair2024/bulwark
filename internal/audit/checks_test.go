@@ -71,6 +71,22 @@ func TestSSHFirstValueWinsAndInclude(t *testing.T) {
 	wantStatus(t, resultsFor(root, goodCmds(), true), Pass, "SSH-02")
 }
 
+func TestSSHAcceptsEqualsSeparator(t *testing.T) {
+	root := hardenedRoot(t)
+	write(t, root, "etc/ssh/sshd_config",
+		"PermitRootLogin=no\nPasswordAuthentication = no\nMaxAuthTries= 3\nX11Forwarding =yes\n", 0o600)
+	res := resultsFor(root, goodCmds(), true)
+	wantStatus(t, res, Pass, "SSH-01", "SSH-02", "SSH-04")
+	wantStatus(t, res, Warn, "SSH-05")
+}
+
+func TestSplitDirectiveKeepsLaterEquals(t *testing.T) {
+	key, value := splitDirective("ForceCommand /usr/bin/run --mode=safe")
+	if key != "ForceCommand" || value != "/usr/bin/run --mode=safe" {
+		t.Errorf("got %q %q", key, value)
+	}
+}
+
 func TestSSHRelativeIncludeAndMatchInIncludeStopsParsing(t *testing.T) {
 	root := hardenedRoot(t)
 	write(t, root, "etc/ssh/sshd_config",
